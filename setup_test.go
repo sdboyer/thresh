@@ -359,13 +359,17 @@ func hook(t *testing.T, env []string, repo, script string, input map[string]any)
 	return string(out)
 }
 
+// stopInput is the Stop hook's input, as Claude Code gives it to a session
+// working in cwd.
+func stopInput(cwd string, active bool) map[string]any {
+	return map[string]any{"hook_event_name": "Stop", "session_id": "s", "transcript_path": "", "cwd": cwd, "stop_hook_active": active}
+}
+
 // stop runs repo's Stop hook as a session working in cwd, and returns the
 // message it printed, or "" where it printed nothing.
 func stop(t *testing.T, env []string, repo, cwd string, active bool) string {
 	t.Helper()
-	out := hook(t, env, repo, "run-thresh.sh", map[string]any{
-		"hook_event_name": "Stop", "session_id": "s", "transcript_path": "", "cwd": cwd, "stop_hook_active": active,
-	})
+	out := hook(t, env, repo, "run-thresh.sh", stopInput(cwd, active))
 	if out == "" {
 		return ""
 	}
@@ -378,15 +382,21 @@ func stop(t *testing.T, env []string, repo, cwd string, active bool) string {
 	return v.SystemMessage
 }
 
-// deliver runs repo's deliver hook for the event, as the session working in
-// cwd, and returns the context it gave, or "" where it printed nothing.
-func deliver(t *testing.T, env []string, repo, event, session, cwd string) string {
-	t.Helper()
+// deliverInput is the deliver hook's input for the event, as Claude Code
+// gives it to the session working in cwd.
+func deliverInput(event, session, cwd string) map[string]any {
 	in := map[string]any{"hook_event_name": event, "transcript_path": "", "cwd": cwd}
 	if session != "" {
 		in["session_id"] = session
 	}
-	out := hook(t, env, repo, "thresh-deliver.sh", in)
+	return in
+}
+
+// deliver runs repo's deliver hook for the event, as the session working in
+// cwd, and returns the context it gave, or "" where it printed nothing.
+func deliver(t *testing.T, env []string, repo, event, session, cwd string) string {
+	t.Helper()
+	out := hook(t, env, repo, "thresh-deliver.sh", deliverInput(event, session, cwd))
 	if out == "" {
 		return ""
 	}
@@ -501,6 +511,87 @@ func TestHooksOwnThresh(t *testing.T) {
 	env := hookEnv(t)
 	checkMessage(t, stop(t, env, repo, wt, false), "## Thresh: the worktree's own")
 	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", wt), "## Thresh: the worktree's own")
+}
+
+// TestHooksHandOff: the session's hooks hand a worktree's input, as Claude
+// Code gave it, to the worktree's own hooks of the same names, in the
+// session's environment, so a checkout's own hooks check it.
+func TestHooksHandOff(t *testing.T) {
+	repo := hookRepo(t)
+	wt := filepath.Join(repo, "wt")
+	git(t, repo, "worktree", "add", "-q", "--detach", wt, "HEAD")
+	got := t.TempDir()
+	stub := func(script, output string) {
+		p := filepath.Join(wt, ".thresh", "hooks", script)
+		writeTest(t, p, "#!/bin/sh\ncat > \"$GOT/"+script+".in\"\nprintf %s \"$CLAUDE_PROJECT_DIR\" > \"$GOT/"+script+".env\"\nprintf '%s\\n' '"+output+"'\n")
+		if err := os.Chmod(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stub("run-thresh.sh", `{"systemMessage": "the Stop hook of the worktree"}`)
+	stub("thresh-deliver.sh", `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "the deliver hook of the worktree"}}`)
+	env := append(hookEnv(t), "GOT="+got, "CLAUDE_PROJECT_DIR="+repo)
+	checkMessage(t, stop(t, env, repo, wt, false), "the Stop hook of the worktree")
+	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", wt), "the deliver hook of the worktree")
+	for script, input := range map[string]map[string]any{
+		"run-thresh.sh":     stopInput(wt, false),
+		"thresh-deliver.sh": deliverInput("PostToolUse", "s", wt),
+	} {
+		want, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in, err := os.ReadFile(filepath.Join(got, script+".in")); err != nil || string(in) != string(want) {
+			t.Errorf("the worktree's %s was given %q, %v; want %q", script, in, err, want)
+		}
+		if dir, err := os.ReadFile(filepath.Join(got, script+".env")); err != nil || string(dir) != repo {
+			t.Errorf("the worktree's %s ran with CLAUDE_PROJECT_DIR %q, %v; want %q", script, dir, err, repo)
+		}
+	}
+}
+
+// TestHooksHandOffOnce: input changes hands once at most. A hook handed
+// another checkout's input checks that checkout itself, so hooks that
+// disagree on whose a checkout is can't pass its input back and forth.
+func TestHooksHandOffOnce(t *testing.T) {
+	repo := hookRepo(t)
+	wt := filepath.Join(repo, "wt")
+	git(t, repo, "worktree", "add", "-q", "--detach", wt, "HEAD")
+	writeTest(t, filepath.Join(wt, "a.go"), codeEdit)
+	back := filepath.Join(wt, ".thresh", "hooks", "run-thresh.sh")
+	writeTest(t, back, "#!/bin/sh\nexec '"+filepath.Join(repo, ".thresh", "hooks", "run-thresh.sh")+"'\n")
+	if err := os.Chmod(back, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	in, err := json.Marshal(stopInput(wt, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(repo, ".thresh", "hooks", "run-thresh.sh"))
+	cmd.Stdin = bytes.NewReader(in)
+	cmd.Env = hookEnv(t)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), tapLine) {
+		t.Errorf("a Stop hook handed back the input it handed off: %v\n%s", err, out)
+	}
+}
+
+// TestHooksNoHooks: a checkout whose .thresh/ declares seams but has no
+// hooks, as one from before its setup, goes unchecked, quietly.
+func TestHooksNoHooks(t *testing.T) {
+	repo := hookRepo(t)
+	old := evalTempDir(t)
+	gitInit(t, old)
+	writeTest(t, filepath.Join(old, "a.go"), committed)
+	writeTest(t, filepath.Join(old, ".thresh", "thresh.yaml"), testSeams)
+	git(t, old, "add", "-A")
+	git(t, old, "commit", "-q", "-m", "seams")
+	writeTest(t, filepath.Join(old, "a.go"), codeEdit)
+	env := hookEnv(t)
+	checkMessage(t, stop(t, env, repo, old, false), "")
+	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", old), "")
 }
 
 // TestCheckoutTop: checkout_top finds the checkout an absolute path is in,

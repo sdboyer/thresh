@@ -11,3 +11,18 @@ checkout_top() {
   while [ -n "$d" ] && [ ! -e "$d/.git" ]; do d=${d%/*}; done
   printf '%s' "$d"
 }
+
+# hand_off TOP HOOK INPUT hands INPUT, Claude Code's input to the hook HOOK,
+# to the checkout TOP's own hook of HOOK's name, and exits with its status,
+# where that is another file: each checkout is checked by its own hooks, with
+# its own thresh and seams, all of one commit. It exits quietly where TOP has
+# no such hook, as a checkout from before its setup, and returns where HOOK is
+# TOP's own, or was itself handed INPUT, so input changes hands once at most.
+hand_off() {
+  local own="$1/.thresh/hooks/${2##*/}"
+  if [ -n "${THRESH_HANDED_OFF:-}" ] || [ "$own" -ef "$2" ]; then
+    return 0
+  fi
+  [ -x "$own" ] || exit 0
+  THRESH_HANDED_OFF=1 exec "$own" < <(printf '%s' "$3")
+}

@@ -138,13 +138,15 @@ non-zero only when it *couldn't run* (invalid annotations, not a git repo).
    is generated from the annotations, so it cannot drift from them.
 4. **Automatic taps at end of turn:** the Stop hook, `.thresh/hooks/run-thresh.sh`. It
    checks the git checkout the session works in, a worktree included, by that checkout's
-   own `.thresh/thresh`. It never blocks, and surfaces a loud warning (never silence) if
-   thresh can't run, as with invalid annotations.
+   own hooks and its own `.thresh/thresh`, so the hooks, thresh and the seams that check
+   a checkout are all of one commit. A checkout whose `.thresh/` has no hooks, as one
+   from before its setup, goes unchecked. It never blocks, and surfaces a loud warning
+   (never silence) if thresh can't run, as with invalid annotations.
 5. **Taps to the agent:** the Stop hook's message reaches only you.
    `.thresh/hooks/thresh-deliver.sh` runs after each edit (PostToolUse, matcher
    `Edit|Write|MultiEdit|NotebookEdit`) and before each prompt (UserPromptSubmit). It
-   hands the agent each tap, with its ID, as context: once per session, and again only if
-   the tap's message changes.
+   checks the checkout as the Stop hook does, and hands the agent each tap, with its ID,
+   as context: once per session, and again only if the tap's message changes.
 
 ## The tap log: did a tap help?
 
