@@ -17,9 +17,9 @@ import (
 const protocol = `### Recording whether a tap helped
 
 Each tap carries an ID (` + "`#<id>`" + `). Once it is clear whether a tap was useful (not
-before), record a verdict:
+before), record a verdict, from the repository's root:
 
-    thresh verdict <id> --by origin --useful yes|no|unclear --evidence "what happened"
+    .thresh/thresh verdict <id> --by origin --useful yes|no|unclear --evidence "what happened"
 
 Use ` + "`--by origin`" + ` if the tap was delivered to you; ` + "`--by sweep`" + ` if you are reviewing
 the work afterwards.

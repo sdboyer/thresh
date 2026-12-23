@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -388,16 +389,11 @@ func TestNoSeamsNeverTouchesGit(t *testing.T) {
 
 func TestInitScaffold(t *testing.T) {
 	dir := t.TempDir()
-	if err := initRepo(dir); err != nil {
-		t.Fatal(err)
-	}
+	initForTest(t, dir)
 	path := filepath.Join(dir, ".thresh", "thresh.yaml")
 	cfg, err := loadConfig(dir)
 	if err != nil || len(cfg.Seams) != 0 {
 		t.Fatalf("fresh scaffold: expected no seams and no error, got %v, %v", cfg, err)
-	}
-	if err := initRepo(dir); err == nil {
-		t.Fatal("expected init to refuse to overwrite an existing .thresh/")
 	}
 
 	// Uncommented as its intro says, every example is a valid seam, and between
@@ -421,6 +417,25 @@ func TestInitScaffold(t *testing.T) {
 		if !covered[k] {
 			t.Errorf("init scaffold has no example of kind %s", k)
 		}
+	}
+
+	// A second init leaves the seams alone.
+	seams, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initForTest(t, dir)
+	if again, err := os.ReadFile(path); err != nil || !bytes.Equal(again, seams) {
+		t.Errorf("a second init changed .thresh/thresh.yaml (%v):\n%s", err, again)
+	}
+
+	// With its seams file gone, a repo init set up declares nothing, quietly:
+	// the files init writes beside the seams are no other thresh's config.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := loadConfig(dir); err != nil || len(cfg.Seams) != 0 {
+		t.Errorf("init's files without seams: expected no seams and no error, got %v, %v", cfg, err)
 	}
 }
 

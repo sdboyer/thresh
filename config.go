@@ -57,11 +57,12 @@ func loadConfig(repo string) (config, error) {
 	sort.Strings(files)
 	if len(files) == 0 {
 		// Files thresh doesn't read (another format, a newer thresh's) would
-		// otherwise look like a repo that declares nothing, and go quiet.
+		// otherwise look like a repo that declares nothing, and go quiet. The
+		// files init writes beside the seams are thresh's own.
 		entries, _ := os.ReadDir(dir)
 		var other []string
 		for _, e := range entries {
-			if !strings.HasPrefix(e.Name(), ".") {
+			if !strings.HasPrefix(e.Name(), ".") && !initOwns(e.Name()) {
 				other = append(other, filepath.Join(".thresh", e.Name()))
 			}
 		}

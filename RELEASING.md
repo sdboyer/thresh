@@ -6,7 +6,7 @@ A release is cut by pushing a tag. For a `v*` tag, `.github/workflows/release.ym
 2. checks that the commit is on `main`;
 3. runs GoReleaser (`.goreleaser.yaml`), which publishes a GitHub release:
    - binaries for macOS and Linux, amd64 and arm64;
-   - each archive holding the binary, `LICENSE`, `README.md`, `hooks/` and `skills/`;
+   - each archive with the binary, `LICENSE`, `README.md` and `skills/`;
    - a `checksums.txt`;
    - notes generated from the pull requests merged since the previous tag.
 

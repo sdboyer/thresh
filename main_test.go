@@ -92,7 +92,7 @@ func TestCleanTreeNamesTheRange(t *testing.T) {
 	replace(t, dir, "kernel.cue", "name: string", "name: string\n\tlabel: string")
 	commitAll(t, dir, "a committed kernel change")
 	got = checkOutput(t, dir)
-	if !strings.Contains(got, "1 commit(s) ahead of origin/") || !strings.Contains(got, "..HEAD` checks them") {
+	if !strings.Contains(got, "1 commit(s) ahead of origin/") || !strings.Contains(got, "; `.thresh/thresh check origin/") {
 		t.Errorf("clean tree, one commit ahead:\n%s", got)
 	}
 }
