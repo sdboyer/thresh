@@ -1,0 +1,13 @@
+#!/bin/sh
+# The thresh this repository's .thresh/go.mod names, run in the caller's
+# directory: `.thresh/thresh check`, `.thresh/thresh verdict <id> ...`. The go
+# command builds it, and downloads it on a first run; its own output shows only
+# where that fails. `thresh init` writes this file, and writes it again on each
+# run.
+dir=${0%/*}
+if bin=$(GOWORK=off go -C "$dir" tool -n thresh 2>/dev/null); then
+  exec "$bin" "$@"
+fi
+GOWORK=off go -C "$dir" tool -n thresh >/dev/null
+echo "thresh: the thresh $dir/go.mod names could not be built" >&2
+exit 1

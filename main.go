@@ -79,7 +79,7 @@ func main() {
 
 	switch cmd {
 	case "init":
-		if err := initRepo(o.repo); err != nil {
+		if err := initRepo(o.repo, moduleVersion(), os.Stdout, os.Stderr); err != nil {
 			fail(err)
 		}
 		return
@@ -102,7 +102,7 @@ func main() {
 	}
 	if len(cfg.Seams) == 0 {
 		// Not a thresh repo, or nothing declared yet. Say so quietly and never
-		// touch git, so a globally installed hook is silent and free everywhere else.
+		// touch git, so a check finds that out for free.
 		switch {
 		case cmd == "explain":
 			fmt.Println("No seams declared. Run `thresh init` to scaffold .thresh/thresh.yaml.")
@@ -250,7 +250,9 @@ const usageText = `usage:
                                                  (no range => uncommitted working tree vs HEAD;
                                                  A..B => B's commits since it left A, from their merge base)
   thresh explain [--repo DIR]                 render the seams as agent guidance (for AGENTS.md)
-  thresh init [--repo DIR]                    scaffold .thresh/thresh.yaml with every kind as an example
+  thresh init [--repo DIR]                    set the repo up: scaffold .thresh/thresh.yaml (where it has
+                                                 no seams yet), write .thresh/thresh and the Claude Code hooks,
+                                                 require this thresh in .thresh/go.mod, and wire the hooks
   thresh version                              the release this binary is, and the commit it was built from
 
   check also takes --session ID --transcript PATH (provenance for the tap log) and
@@ -268,11 +270,16 @@ tap log ($THRESH_LOG, default $XDG_STATE_HOME/thresh/taps.jsonl):
 // threshVersion is the module version the binary was built as (a release tag, a
 // pseudo-version, or "(devel)"), with its commit when the version doesn't already name it.
 func threshVersion() string {
-	var v string
+	return versionOf(moduleVersion(), threshRevision())
+}
+
+// moduleVersion is the module version Go stamped into this binary: a release's
+// tag, a pseudo-version, or (devel).
+func moduleVersion() string {
 	if bi, ok := debug.ReadBuildInfo(); ok {
-		v = bi.Main.Version
+		return bi.Main.Version
 	}
-	return versionOf(v, threshRevision())
+	return ""
 }
 
 func versionOf(version, rev string) string {

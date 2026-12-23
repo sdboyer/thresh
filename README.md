@@ -71,10 +71,20 @@ Comment-only and whitespace-only edits never fire, for any kind.
 
 ## Install
 
-Download a release for macOS or Linux (amd64, arm64) from
-[Releases](https://github.com/sdboyer/thresh/releases) and put `thresh` on your PATH. Each
-archive also holds the Claude Code hooks and the `thresh-sweep` skill described below. Or
-build it with Go:
+A repo runs its own thresh. `thresh init` makes the repo's `.thresh/` a Go module that
+requires thresh as a tool, and `.thresh/thresh` runs the version it requires, so every
+clone of the repo runs the same thresh the same way. That needs Go, and the Claude Code
+hooks need jq. To set a repo up, run a released thresh's init at its root:
+
+```sh
+go run github.com/sdboyer/thresh@latest init
+```
+
+The tap log is yours, across repos, and so are `thresh pending`, `thresh stats` and the
+`thresh-sweep` skill that read it. For those, put a `thresh` on your PATH. Download a
+release for macOS or Linux (amd64, arm64) from
+[Releases](https://github.com/sdboyer/thresh/releases), whose archives also have the
+`thresh-sweep` skill, or build it with Go:
 
 ```sh
 go install github.com/sdboyer/thresh@latest
@@ -84,13 +94,14 @@ go install github.com/sdboyer/thresh@latest
 
 ## Usage
 
+In a repo `thresh init` has set up:
+
 ```sh
-thresh init               # scaffold .thresh/thresh.yaml (every kind as an example)
-thresh check              # uncommitted working tree vs HEAD (includes untracked files); on a clean tree, names the range for commits HEAD is ahead by
-thresh check main..HEAD   # the commits on HEAD since it left main, from their merge base (A...B is the same)
-thresh check --json
-thresh check --session S --new   # only taps this session hasn't been told about (the delivery hook)
-thresh explain            # render the seams as agent guidance; pipe into AGENTS.md
+.thresh/thresh check              # uncommitted working tree vs HEAD (includes untracked files); on a clean tree, names the range for commits HEAD is ahead by
+.thresh/thresh check main..HEAD   # the commits on HEAD since it left main, from their merge base (A...B is the same)
+.thresh/thresh check --json
+.thresh/thresh check --session S --new   # only taps this session hasn't been told about (the delivery hook)
+.thresh/thresh explain            # render the seams as agent guidance; pipe into AGENTS.md
 ```
 
 Output:
@@ -108,22 +119,32 @@ non-zero only when it *couldn't run* (invalid annotations, not a git repo).
 
 ## Connecting it to a repo and to Claude Code
 
-1. **Annotate:** `thresh init`, keep the seams that apply. This is the real work and
-   the only per-repo work. A repo with no `.thresh/` is simply ignored.
-2. **Agent guidance:** `thresh explain > AGENTS.md` (or into a section of it). It is
-   generated from the annotations, so it cannot drift from them.
-3. **Automatic taps at end of turn:** install `hooks/run-thresh.sh` as a Stop hook —
-   globally, once, in `~/.claude/settings.json` (instructions in the script). It is silent
-   and free in any directory without `.thresh/`, never blocks, and surfaces a loud
-   warning (never silence) if annotations are invalid.
+1. **Set up:** `go run github.com/sdboyer/thresh@latest init` at the repo's root. It writes:
+   - `.thresh/thresh.yaml`, with every kind as a commented example, where `.thresh/` has
+     no seams file yet;
+   - `.thresh/go.mod` and `.thresh/go.sum`, which make `.thresh/` a Go module of its own
+     that requires this thresh as a tool;
+   - `.thresh/thresh`, which runs that thresh in your directory;
+   - `.thresh/hooks/`, the Claude Code hooks;
+   - `.claude/settings.json`, which runs the hooks, where the repo has none. Where it has
+     one, init leaves it alone, and prints the hooks to merge into it.
 
-4. **Taps to the agent:** the Stop hook's message reaches only you. Install
-   `hooks/thresh-deliver.sh` for PostToolUse (matcher `Edit|Write|MultiEdit|NotebookEdit`)
-   and UserPromptSubmit (instructions in the script). It hands the agent each tap, with its
-   ID, as context: once per session, and again only if the tap's message changes.
-
-Worktrees, cmux workspaces, other agents: nothing special. It's a CLI over the working
-tree of whatever git repo you're in.
+   Commit them all. To move a repo to another thresh, run that thresh's init
+   (`go run github.com/sdboyer/thresh@vX.Y.Z init`): it moves `.thresh/go.mod` to its
+   version, writes its own `.thresh/thresh` and hooks, and leaves the seams alone.
+2. **Annotate:** keep the seams that apply. This is the real work, and the only part of
+   the setup that is the repo's own.
+3. **Agent guidance:** `.thresh/thresh explain > AGENTS.md` (or into a section of it). It
+   is generated from the annotations, so it cannot drift from them.
+4. **Automatic taps at end of turn:** the Stop hook, `.thresh/hooks/run-thresh.sh`. It
+   checks the git checkout the session works in, a worktree included, never blocks, and
+   surfaces a loud warning (never silence) if thresh can't run, as with invalid
+   annotations.
+5. **Taps to the agent:** the Stop hook's message reaches only you.
+   `.thresh/hooks/thresh-deliver.sh` runs after each edit (PostToolUse, matcher
+   `Edit|Write|MultiEdit|NotebookEdit`) and before each prompt (UserPromptSubmit). It
+   hands the agent each tap, with its ID, as context: once per session, and again only if
+   the tap's message changes.
 
 ## The tap log: did a tap help?
 
@@ -140,7 +161,7 @@ merge by concatenation.
 Once it's clear whether a tap was useful, whoever knows records a verdict:
 
 ```sh
-thresh verdict 05d3ff --by origin --useful yes --evidence "moved the construction into Build"
+.thresh/thresh verdict 05d3ff --by origin --useful yes --evidence "moved the construction into Build"
 thresh verdict 05d3ff --by sweep  --inaccurate  --evidence "Sneaky() constructs *other*, not guarded"
 thresh pending [--repo DIR] [--json]    # taps nobody has given a verdict on
 thresh stats [--json]                   # by kind, repo and seam: via hook, verdicted, yes/no/unclear, inaccurate, useful rate
@@ -169,7 +190,8 @@ Verdicts are judgments, and they never feed back into what `check` reports.
 ## Runtime requirements
 
 `git`. Nothing else: annotations are YAML, validated in Go (`go.yaml.in/yaml/v3` is the one
-dependency), and analysis uses `go/parser` (the target need not build).
+dependency), and analysis uses `go/parser` (the target need not build). A repo `thresh init`
+set up runs thresh through the go command, so it needs Go, and its hooks need jq.
 
 ## Layout
 
@@ -184,11 +206,13 @@ kind_*.go         one file per kind; each is extract → trivial decision
 taplog.go         the tap log: tap identity, repo identity, events, delivery
 review.go         verdict / pending / stats over the tap log; the verdict protocol
 explain.go        the consultative surface
-init.go           the scaffold template
-hooks/            the Stop hook (to you) and the delivery hook (to the agent)
+init.go           setting a repo up, and the seams scaffold
+setup/            what init writes into a repo: .thresh/thresh, the Stop hook (to you) and
+                  the delivery hook (to the agent) in .thresh/hooks/, and .claude/settings.json
 skills/           the thresh-sweep skill
 thresh_test.go    the scenarios: every kind, loud and silent, on a fresh fixture repo each
 taplog_test.go    tap identity, logging, delivery, verdicts, pending, stats
+setup_test.go     init, .thresh/thresh and the hooks, on fresh git repos
 testdata/fixture/ a small synthetic repo the scenarios mutate (needs only git)
 ```
 
