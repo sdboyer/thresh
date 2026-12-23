@@ -12,7 +12,7 @@
 # UserPromptSubmit catches what edits made through other tools (Bash) crossed.
 # It finds the checkout and runs thresh as run-thresh.sh does.
 set -uo pipefail
-HERE=${BASH_SOURCE[0]%/*}
+case ${BASH_SOURCE[0]} in */*) HERE=${BASH_SOURCE[0]%/*} ;; *) HERE=. ;; esac
 . "$HERE/checkout.sh"
 
 # A missing jq and a failed run are surfaced by the Stop hook at the end of the

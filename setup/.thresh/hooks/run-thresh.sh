@@ -8,7 +8,7 @@
 # runs thresh by that checkout's .thresh/thresh, so each checkout runs the
 # thresh its own .thresh/go.mod names. It needs Go and jq.
 set -uo pipefail
-HERE=${BASH_SOURCE[0]%/*}
+case ${BASH_SOURCE[0]} in */*) HERE=${BASH_SOURCE[0]%/*} ;; *) HERE=. ;; esac
 . "$HERE/checkout.sh"
 
 if ! command -v jq >/dev/null; then

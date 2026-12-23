@@ -503,8 +503,8 @@ func TestHooksOwnThresh(t *testing.T) {
 	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", wt), "## Thresh: the worktree's own")
 }
 
-// TestCheckoutTop: checkout_top finds the checkout a relative directory is in,
-// and a relative directory in none is in none.
+// TestCheckoutTop: checkout_top finds the checkout an absolute path is in,
+// whether or not the path still exists, and none for a relative path.
 func TestCheckoutTop(t *testing.T) {
 	script, err := filepath.Abs(filepath.Join("setup", ".thresh", "hooks", "checkout.sh"))
 	if err != nil {
@@ -515,11 +515,14 @@ func TestCheckoutTop(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(repo, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	plain := evalTempDir(t)
 	for _, c := range []struct{ cwd, dir, want string }{
-		{repo, "sub", repo},
-		{repo, ".", repo},
-		{filepath.Join(repo, "sub"), "..", repo},
-		{evalTempDir(t), ".", ""},
+		{repo, filepath.Join(repo, "sub"), repo},
+		{repo, filepath.Join(repo, "gone", "deeper"), repo},
+		{plain, plain, ""},
+		{repo, "sub", ""},
+		{repo, ".", ""},
+		{plain, ".", ""},
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		cmd := exec.CommandContext(ctx, "bash", "-c", `. "$1" && checkout_top "$2"`, "bash", script, c.dir)
@@ -592,6 +595,48 @@ func TestHooksNoGo(t *testing.T) {
 	env := append(hookEnv(t), "PATH="+pathOf(t, "bash", "jq", "mktemp", "rm"))
 	checkMessage(t, stop(t, env, repo, repo, false), "could not be built")
 	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", repo), "")
+}
+
+// TestHooksBareName: a hook run by its bare name, from its own directory,
+// finds the scripts beside it.
+func TestHooksBareName(t *testing.T) {
+	repo := hookRepo(t)
+	writeTest(t, filepath.Join(repo, "a.go"), codeEdit)
+	in, err := json.Marshal(map[string]any{"hook_event_name": "Stop", "session_id": "s", "cwd": repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "run-thresh.sh")
+	cmd.Dir = filepath.Join(repo, ".thresh", "hooks")
+	cmd.Env = hookEnv(t)
+	cmd.Stdin = bytes.NewReader(in)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), tapLine) {
+		t.Errorf("bash run-thresh.sh, in .thresh/hooks: %v\n%s", err, out)
+	}
+}
+
+// TestWrapperBuildsOnce: where the go command fails, the wrapper runs it
+// once, and shows what it said.
+func TestWrapperBuildsOnce(t *testing.T) {
+	dir := t.TempDir()
+	initForTest(t, dir)
+	bin := t.TempDir()
+	calls := filepath.Join(t.TempDir(), "calls")
+	fake := filepath.Join(bin, "go")
+	writeTest(t, fake, "#!/bin/sh\necho run >> '"+calls+"'\necho 'go: no network' >&2\nexit 1\n")
+	if err := os.Chmod(fake, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(dir, ".thresh", "thresh"), "version")
+	cmd.Env = append(os.Environ(), "PATH="+bin)
+	out, err := cmd.CombinedOutput()
+	if want := "go: no network\nthresh: the thresh " + filepath.Join(dir, ".thresh") + "/go.mod names could not be built\n"; err == nil || string(out) != want {
+		t.Errorf(".thresh/thresh version, with a go that fails: %v\n%s\nwant:\n%s", err, out, want)
+	}
+	if got := readTest(t, calls); got != "run\n" {
+		t.Errorf("the wrapper ran go %d times", strings.Count(got, "run"))
+	}
 }
 
 // TestHooksNoJq: without jq on PATH, the Stop hook says so, and the deliver
