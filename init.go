@@ -31,8 +31,9 @@ const settingsPath = ".claude/settings.json"
 // files thresh owns, the .thresh/thresh wrapper and the hooks. It writes the
 // Claude Code settings that run the hooks where the repo has none, and
 // otherwise says what to add. Run again, as by a newer thresh, it moves go.mod
-// to its own version and writes the files it owns again, and leaves the seams
-// alone.
+// to its own version and writes the files it owns again, leaves the seams
+// alone, and says to generate the agent guidance again, as explain's words
+// are this thresh's.
 func initRepo(repo, version string, stdout, stderr io.Writer) error {
 	if version == "" || version == "(devel)" || strings.HasSuffix(version, "+dirty") {
 		return fmt.Errorf("this thresh's version is %q, which no module proxy serves, so .thresh/go.mod can't require it. Run a released thresh's init: go run github.com/sdboyer/thresh@latest init", version)
@@ -78,6 +79,8 @@ func initRepo(repo, version string, stdout, stderr io.Writer) error {
 	}
 	if len(seams) == 0 {
 		fmt.Fprintln(stdout, "Next: uncomment and edit the seams that apply in .thresh/thresh.yaml, then run '.thresh/thresh explain' to generate agent guidance for AGENTS.md.")
+	} else {
+		fmt.Fprintln(stdout, "Next: run '.thresh/thresh explain' to generate agent guidance for AGENTS.md again, as this thresh words it.")
 	}
 	return nil
 }

@@ -21,8 +21,9 @@ Copy this directory to `~/.claude/skills/thresh-sweep/`.
    `repo` (`root`, `remote`, `toplevel`), `firstSeen`/`lastSeen`, and the `sessions`
    (with transcript paths) that saw it.
 2. **Skip taps still in flight.** If `lastSeen` is within the last hour, or the
-   working tree at `toplevel` still produces the tap (`thresh check --repo <toplevel>`
-   prints `#<id>`), the work isn't settled. Leave it for a later sweep.
+   working tree at `toplevel` still produces the tap (`<toplevel>/.thresh/thresh check
+   --repo <toplevel>`, the thresh that checkout names, prints `#<id>`), the work isn't
+   settled. Leave it for a later sweep.
 3. For each remaining tap, gather evidence:
    - **The transcript(s)** in `sessions`: find where the tap was delivered (search for
      `#<id>`) and read what the agent did afterwards. Did it change course, consult

@@ -96,7 +96,8 @@ func readTest(t *testing.T, path string) string {
 // TestInitLayout: init writes the files thresh owns at their paths, scripts
 // executable, makes .thresh/ a module that requires thresh as a tool, and
 // writes the Claude Code settings. A second init writes nothing, and one after
-// a hook changed writes that hook again.
+// a hook changed writes that hook again, and, as an init over a seams file,
+// says to generate the agent guidance again.
 func TestInitLayout(t *testing.T) {
 	dir := t.TempDir()
 	out := initForTest(t, dir)
@@ -145,7 +146,7 @@ func TestInitLayout(t *testing.T) {
 	}
 	hook := filepath.Join(dir, ".thresh", "hooks", "run-thresh.sh")
 	writeTest(t, hook, "#!/bin/sh\n")
-	if out := initForTest(t, dir); out != ".thresh/go.mod requires thresh "+testVersion+"\nwrote .thresh/hooks/run-thresh.sh\n" {
+	if out := initForTest(t, dir); out != ".thresh/go.mod requires thresh "+testVersion+"\nwrote .thresh/hooks/run-thresh.sh\nNext: run '.thresh/thresh explain' to generate agent guidance for AGENTS.md again, as this thresh words it.\n" {
 		t.Errorf("init after a hook changed printed:\n%s", out)
 	}
 	if info, err := os.Stat(hook); err != nil || info.Mode().Perm() != 0o755 {
@@ -515,38 +516,43 @@ func TestHooksOwnThresh(t *testing.T) {
 
 // TestHooksHandOff: the session's hooks hand a worktree's input, as Claude
 // Code gave it, to the worktree's own hooks of the same names, in the
-// session's environment, so a checkout's own hooks check it.
+// session's environment, so a checkout's own hooks check it. A hook that lost
+// its executable bit is run all the same.
 func TestHooksHandOff(t *testing.T) {
-	repo := hookRepo(t)
-	wt := filepath.Join(repo, "wt")
-	git(t, repo, "worktree", "add", "-q", "--detach", wt, "HEAD")
-	got := t.TempDir()
-	stub := func(script, output string) {
-		p := filepath.Join(wt, ".thresh", "hooks", script)
-		writeTest(t, p, "#!/bin/sh\ncat > \"$GOT/"+script+".in\"\nprintf %s \"$CLAUDE_PROJECT_DIR\" > \"$GOT/"+script+".env\"\nprintf '%s\\n' '"+output+"'\n")
-		if err := os.Chmod(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stub("run-thresh.sh", `{"systemMessage": "the Stop hook of the worktree"}`)
-	stub("thresh-deliver.sh", `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "the deliver hook of the worktree"}}`)
-	env := append(hookEnv(t), "GOT="+got, "CLAUDE_PROJECT_DIR="+repo)
-	checkMessage(t, stop(t, env, repo, wt, false), "the Stop hook of the worktree")
-	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", wt), "the deliver hook of the worktree")
-	for script, input := range map[string]map[string]any{
-		"run-thresh.sh":     stopInput(wt, false),
-		"thresh-deliver.sh": deliverInput("PostToolUse", "s", wt),
-	} {
-		want, err := json.Marshal(input)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if in, err := os.ReadFile(filepath.Join(got, script+".in")); err != nil || string(in) != string(want) {
-			t.Errorf("the worktree's %s was given %q, %v; want %q", script, in, err, want)
-		}
-		if dir, err := os.ReadFile(filepath.Join(got, script+".env")); err != nil || string(dir) != repo {
-			t.Errorf("the worktree's %s ran with CLAUDE_PROJECT_DIR %q, %v; want %q", script, dir, err, repo)
-		}
+	for _, mode := range []os.FileMode{0o755, 0o644} {
+		t.Run(mode.String(), func(t *testing.T) {
+			repo := hookRepo(t)
+			wt := filepath.Join(repo, "wt")
+			git(t, repo, "worktree", "add", "-q", "--detach", wt, "HEAD")
+			got := t.TempDir()
+			stub := func(script, output string) {
+				p := filepath.Join(wt, ".thresh", "hooks", script)
+				writeTest(t, p, "#!/bin/sh\ncat > \"$GOT/"+script+".in\"\nprintf %s \"$CLAUDE_PROJECT_DIR\" > \"$GOT/"+script+".env\"\nprintf '%s\\n' '"+output+"'\n")
+				if err := os.Chmod(p, mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stub("run-thresh.sh", `{"systemMessage": "the Stop hook of the worktree"}`)
+			stub("thresh-deliver.sh", `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "the deliver hook of the worktree"}}`)
+			env := append(hookEnv(t), "GOT="+got, "CLAUDE_PROJECT_DIR="+repo)
+			checkMessage(t, stop(t, env, repo, wt, false), "the Stop hook of the worktree")
+			checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", wt), "the deliver hook of the worktree")
+			for script, input := range map[string]map[string]any{
+				"run-thresh.sh":     stopInput(wt, false),
+				"thresh-deliver.sh": deliverInput("PostToolUse", "s", wt),
+			} {
+				want, err := json.Marshal(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if in, err := os.ReadFile(filepath.Join(got, script+".in")); err != nil || string(in) != string(want) {
+					t.Errorf("the worktree's %s was given %q, %v; want %q", script, in, err, want)
+				}
+				if dir, err := os.ReadFile(filepath.Join(got, script+".env")); err != nil || string(dir) != repo {
+					t.Errorf("the worktree's %s ran with CLAUDE_PROJECT_DIR %q, %v; want %q", script, dir, err, repo)
+				}
+			}
+		})
 	}
 }
 
@@ -578,20 +584,66 @@ func TestHooksHandOffOnce(t *testing.T) {
 	}
 }
 
-// TestHooksNoHooks: a checkout whose .thresh/ declares seams but has no
+// TestHooksNoHooks: a worktree whose .thresh/ declares seams but has no
 // hooks, as one from before its setup, goes unchecked, quietly.
 func TestHooksNoHooks(t *testing.T) {
 	repo := hookRepo(t)
-	old := evalTempDir(t)
-	gitInit(t, old)
-	writeTest(t, filepath.Join(old, "a.go"), committed)
-	writeTest(t, filepath.Join(old, ".thresh", "thresh.yaml"), testSeams)
-	git(t, old, "add", "-A")
-	git(t, old, "commit", "-q", "-m", "seams")
-	writeTest(t, filepath.Join(old, "a.go"), codeEdit)
+	wt := filepath.Join(repo, "wt")
+	git(t, repo, "worktree", "add", "-q", "--detach", wt, "HEAD")
+	if err := os.RemoveAll(filepath.Join(wt, ".thresh", "hooks")); err != nil {
+		t.Fatal(err)
+	}
+	writeTest(t, filepath.Join(wt, "a.go"), codeEdit)
 	env := hookEnv(t)
-	checkMessage(t, stop(t, env, repo, old, false), "")
-	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", old), "")
+	checkMessage(t, stop(t, env, repo, wt, false), "")
+	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", wt), "")
+}
+
+// TestHooksOtherRepository: the session's hooks run nothing a checkout of
+// another repository has, neither its hooks nor its .thresh/thresh, whether
+// it sits outside the session's checkout or inside it, and though the
+// caller's environment says the input was handed off already. Such a
+// checkout goes unchecked, quietly.
+func TestHooksOtherRepository(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		inside bool     // the other repository's checkout is inside the session's
+		env    []string // added to the hooks' environment
+	}{
+		{name: "outside"},
+		{name: "inside", inside: true},
+		{name: "outside, handed off", env: []string{"THRESH_HANDED_OFF=1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repo := hookRepo(t)
+			other := evalTempDir(t)
+			if c.inside {
+				other = filepath.Join(repo, "other")
+			}
+			if err := os.MkdirAll(other, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			gitInit(t, other)
+			ran := t.TempDir()
+			for _, f := range []string{"thresh", "hooks/run-thresh.sh", "hooks/thresh-deliver.sh"} {
+				p := filepath.Join(other, ".thresh", filepath.FromSlash(f))
+				writeTest(t, p, "#!/bin/sh\ntouch '"+filepath.Join(ran, filepath.Base(f))+"'\n")
+				if err := os.Chmod(p, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			env := append(hookEnv(t), c.env...)
+			checkMessage(t, stop(t, env, repo, other, false), "")
+			checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", other), "")
+			if entries, err := os.ReadDir(ran); err != nil || len(entries) > 0 {
+				var names []string
+				for _, e := range entries {
+					names = append(names, e.Name())
+				}
+				t.Errorf("the session's hooks ran the other repository's %v, %v", names, err)
+			}
+		})
+	}
 }
 
 // TestCheckoutTop: checkout_top finds the checkout an absolute path is in,

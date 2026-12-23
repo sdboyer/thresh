@@ -4,12 +4,13 @@
 # about seams the working tree touched. Its systemMessage reaches the human only;
 # thresh-deliver.sh is what tells the agent. It notifies, and never gates.
 #
-# It checks the git checkout the session works in, which may be a worktree, by
-# that checkout's own run-thresh.sh, which it hands its input to where it isn't
-# that file. A checkout whose .thresh/ has no hooks, as one from before its
-# setup, goes unchecked. The checkout's own hook runs thresh by its
-# .thresh/thresh, the thresh its .thresh/go.mod names, so the hook, thresh and
-# the seams are all of one commit. It needs Go and jq.
+# It checks the git checkout the session works in, which may be a worktree of
+# this hook's repository, by that checkout's own run-thresh.sh, which it hands
+# its input to where it isn't that file. A checkout of another repository goes
+# unchecked, and so does one whose .thresh/ has no hooks, as one from before
+# its setup. The checkout's own hook runs thresh by its .thresh/thresh, the
+# thresh its .thresh/go.mod names, so the hook, thresh and the seams are all of
+# one commit. It needs Go and jq.
 set -uo pipefail
 case ${BASH_SOURCE[0]} in */*) HERE=${BASH_SOURCE[0]%/*} ;; *) HERE=. ;; esac
 . "$HERE/checkout.sh"

@@ -92,6 +92,12 @@ go install github.com/sdboyer/thresh@latest
 
 `thresh version` names the release a binary is and the commit it was built from.
 
+Thresh's hooks run from a repo's own `.claude/settings.json`, which init writes, and a
+repo init hasn't set up goes unchecked. Where `~/.claude/settings.json` runs thresh's hooks
+too, as `~/.claude/hooks/run-thresh.sh` and `~/.claude/hooks/thresh-deliver.sh`, they run
+beside a repo's own, with the thresh on your PATH: remove them from it, and delete the
+scripts.
+
 ## Usage
 
 In a repo `thresh init` has set up:
@@ -137,11 +143,12 @@ non-zero only when it *couldn't run* (invalid annotations, not a git repo).
 3. **Agent guidance:** `.thresh/thresh explain > AGENTS.md` (or into a section of it). It
    is generated from the annotations, so it cannot drift from them.
 4. **Automatic taps at end of turn:** the Stop hook, `.thresh/hooks/run-thresh.sh`. It
-   checks the git checkout the session works in, a worktree included, by that checkout's
-   own hooks and its own `.thresh/thresh`, so the hooks, thresh and the seams that check
-   a checkout are all of one commit. A checkout whose `.thresh/` has no hooks, as one
-   from before its setup, goes unchecked. It never blocks, and surfaces a loud warning
-   (never silence) if thresh can't run, as with invalid annotations.
+   checks the git checkout the session works in, a worktree of the repo included, by
+   that checkout's own hooks and its own `.thresh/thresh`, so the hooks, thresh and the
+   seams that check a checkout are all of one commit. A checkout of another repo goes
+   unchecked, and nothing it has runs; so does a checkout whose `.thresh/` has no hooks,
+   as one from before its setup. It never blocks, and surfaces a loud warning (never
+   silence) if thresh can't run, as with invalid annotations.
 5. **Taps to the agent:** the Stop hook's message reaches only you.
    `.thresh/hooks/thresh-deliver.sh` runs after each edit (PostToolUse, matcher
    `Edit|Write|MultiEdit|NotebookEdit`) and before each prompt (UserPromptSubmit). It
