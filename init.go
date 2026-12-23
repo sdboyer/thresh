@@ -23,14 +23,16 @@ var setup embed.FS
 // writes only where the file doesn't exist yet.
 const settingsPath = ".claude/settings.json"
 
-// initRepo sets repo up for thresh. It scaffolds .thresh/thresh.yaml, with
-// every kind as a commented example, where .thresh/ has no seams file yet. It
-// writes the files thresh owns, the .thresh/thresh wrapper and the hooks, and
-// sets .thresh/go.mod to require this thresh, of the given module version, as a
-// Go tool, so every clone runs the same thresh. It writes the Claude Code
-// settings that run the hooks where the repo has none, and otherwise says what
-// to add. Run again, as by a newer thresh, it writes the files it owns again
-// and moves go.mod to its own version, and leaves the seams alone.
+// initRepo sets repo up for thresh. It sets .thresh/go.mod to require this
+// thresh, of the given module version, as a Go tool, so every clone runs the
+// same thresh; a version the go command can't get fails init before it writes
+// anything that would run it. It scaffolds .thresh/thresh.yaml, with every kind
+// as a commented example, where .thresh/ has no seams file yet. It writes the
+// files thresh owns, the .thresh/thresh wrapper and the hooks. It writes the
+// Claude Code settings that run the hooks where the repo has none, and
+// otherwise says what to add. Run again, as by a newer thresh, it moves go.mod
+// to its own version and writes the files it owns again, and leaves the seams
+// alone.
 func initRepo(repo, version string, stdout, stderr io.Writer) error {
 	if version == "" || version == "(devel)" || strings.HasSuffix(version, "+dirty") {
 		return fmt.Errorf("this thresh's version is %q, which no module proxy serves, so .thresh/go.mod can't require it. Run a released thresh's init: go run github.com/sdboyer/thresh@latest init", version)
@@ -39,6 +41,10 @@ func initRepo(repo, version string, stdout, stderr io.Writer) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	if err := requireThresh(dir, version, stderr); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, ".thresh/go.mod requires thresh %s\n", version)
 	seams, err := seamFiles(dir)
 	if err != nil {
 		return err
@@ -67,10 +73,6 @@ func initRepo(repo, version string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := requireThresh(dir, version, stderr); err != nil {
-		return err
-	}
-	fmt.Fprintf(stdout, ".thresh/go.mod requires thresh %s\n", version)
 	if err := wireHooks(repo, settings, stdout); err != nil {
 		return err
 	}
@@ -78,6 +80,16 @@ func initRepo(repo, version string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stdout, "Next: uncomment and edit the seams that apply in .thresh/thresh.yaml, then run '.thresh/thresh explain' to generate agent guidance for AGENTS.md.")
 	}
 	return nil
+}
+
+// initOwns reports whether name, an entry of the .thresh/ directory, is one
+// init writes there beside the seams: go.mod, go.sum, or one of setup's.
+func initOwns(name string) bool {
+	if name == "go.mod" || name == "go.sum" {
+		return true
+	}
+	_, err := fs.Stat(setup, "setup/.thresh/"+name)
+	return err == nil
 }
 
 // seamFiles lists the seams files in dir, the .thresh/ directory.

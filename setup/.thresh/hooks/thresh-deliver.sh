@@ -27,7 +27,7 @@ IFS=$'\x1f' read -r EVENT CWD SESSION TRANSCRIPT < <(jq -r \
 TOP=$(checkout_top "$CWD")
 [ -n "$TOP" ] && [ -d "$TOP/.thresh" ] || exit 0
 
-OUT=$("$HERE/../thresh" check --repo "$TOP" --session "$SESSION" --transcript "$TRANSCRIPT" --new 2>/dev/null) || exit 0
+OUT=$("$TOP/.thresh/thresh" check --repo "$TOP" --session "$SESSION" --transcript "$TRANSCRIPT" --new 2>/dev/null) || exit 0
 
 [ -n "$OUT" ] || exit 0
 jq -n --arg ev "$EVENT" --arg ctx "$OUT" \

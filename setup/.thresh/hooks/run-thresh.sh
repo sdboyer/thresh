@@ -5,8 +5,8 @@
 # thresh-deliver.sh is what tells the agent. It notifies, and never gates.
 #
 # It checks the git checkout the session works in, which may be a worktree, and
-# runs thresh by the .thresh/thresh beside these hooks, so every clone runs the
-# thresh .thresh/go.mod names. It needs Go and jq.
+# runs thresh by that checkout's .thresh/thresh, so each checkout runs the
+# thresh its own .thresh/go.mod names. It needs Go and jq.
 set -uo pipefail
 HERE=${BASH_SOURCE[0]%/*}
 . "$HERE/checkout.sh"
@@ -29,7 +29,7 @@ TOP=$(checkout_top "$CWD")
 
 ERRFILE=$(mktemp)
 trap 'rm -f "$ERRFILE"' EXIT
-OUT=$("$HERE/../thresh" check --repo "$TOP" --session "$SESSION" --transcript "$TRANSCRIPT" 2>"$ERRFILE")
+OUT=$("$TOP/.thresh/thresh" check --repo "$TOP" --session "$SESSION" --transcript "$TRANSCRIPT" 2>"$ERRFILE")
 RC=$?
 ERR=$(<"$ERRFILE")
 

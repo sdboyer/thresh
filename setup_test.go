@@ -2,12 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // testVersion is the version the tests' init requires thresh at: the one the
@@ -27,9 +33,26 @@ func replaceGoMod(t *testing.T, dir string) {
 		"module thresh\n\ngo 1.27.0\n\nreplace github.com/sdboyer/thresh => "+src+"\n")
 }
 
+// graph is the outcome of resolving thresh's module graph, which happens once.
+var graph = sync.OnceValue(func() error {
+	cmd := exec.Command("go", "list", "-m", "all")
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("go list -m all: %v\n%s", err, out)
+	}
+	return nil
+})
+
 // offline keeps the go command in a test from the network and from the
-// user's settings: modules come only from the module cache.
+// user's settings: modules come only from the module cache. go get reads the
+// go.mod of every module in thresh's graph, where go test downloads only
+// what the build needs, so offline first resolves the graph, with the
+// caller's own settings.
 func offline(t *testing.T) {
+	t.Helper()
+	if err := graph(); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOSUMDB", "off")
 	t.Setenv("GOWORK", "off")
@@ -122,7 +145,7 @@ func TestInitLayout(t *testing.T) {
 	}
 	hook := filepath.Join(dir, ".thresh", "hooks", "run-thresh.sh")
 	writeTest(t, hook, "#!/bin/sh\n")
-	if out := initForTest(t, dir); out != "wrote .thresh/hooks/run-thresh.sh\n.thresh/go.mod requires thresh "+testVersion+"\n" {
+	if out := initForTest(t, dir); out != ".thresh/go.mod requires thresh "+testVersion+"\nwrote .thresh/hooks/run-thresh.sh\n" {
 		t.Errorf("init after a hook changed printed:\n%s", out)
 	}
 	if info, err := os.Stat(hook); err != nil || info.Mode().Perm() != 0o755 {
@@ -143,6 +166,26 @@ func TestInitVersion(t *testing.T) {
 		if entries, _ := os.ReadDir(dir); len(entries) > 0 {
 			t.Errorf("init as version %q wrote %v", v, entries)
 		}
+	}
+
+	// A version the go command can't get fails init before it writes what
+	// would run that thresh.
+	offline(t)
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	if err := initRepo(dir, "v9.9.9", &stdout, &stderr); err == nil {
+		t.Fatalf("init as an unknown version succeeded:\n%s", &stdout)
+	}
+	var wrote []string
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			wrote = append(wrote, filepath.ToSlash(rel))
+		}
+		return err
+	})
+	if !slices.Equal(wrote, []string{".thresh/go.mod"}) {
+		t.Errorf("init as an unknown version wrote %v", wrote)
 	}
 }
 
@@ -197,11 +240,11 @@ func TestInitSettings(t *testing.T) {
 }
 
 // TestWrapper: .thresh/thresh runs the thresh .thresh/go.mod requires, in the
-// caller's directory, so its default --repo is that directory.
+// caller's directory, so its default --repo is that directory. A repo whose
+// seams are still init's commented examples is told where to declare some.
 func TestWrapper(t *testing.T) {
 	dir := t.TempDir()
 	initForTest(t, dir)
-	writeTest(t, filepath.Join(dir, ".thresh", "thresh.yaml"), testSeams)
 	run := func(args ...string) string {
 		cmd := exec.Command(filepath.Join(".thresh", "thresh"), args...)
 		cmd.Dir = dir
@@ -214,6 +257,16 @@ func TestWrapper(t *testing.T) {
 	if got := run("version"); got != "thresh "+testVersion+"\n" {
 		t.Errorf(".thresh/thresh version printed %q", got)
 	}
+	if got := run("explain"); !strings.Contains(got, "No seams declared in .thresh/*.yaml.") || strings.Contains(got, "thresh init") {
+		t.Errorf(".thresh/thresh explain, with only init's commented seams:\n%s", got)
+	}
+	// Run by name from its own directory, it finds its go.mod there.
+	sh := exec.Command("sh", "thresh", "version")
+	sh.Dir = filepath.Join(dir, ".thresh")
+	if out, err := sh.CombinedOutput(); err != nil || string(out) != "thresh "+testVersion+"\n" {
+		t.Errorf("sh thresh version, in .thresh: %q, %v", out, err)
+	}
+	writeTest(t, filepath.Join(dir, ".thresh", "thresh.yaml"), testSeams)
 	if got := run("explain"); !strings.Contains(got, "**kernel** (`shared-kernel`)") {
 		t.Errorf(".thresh/thresh explain didn't render the repo's seams:\n%s", got)
 	}
@@ -432,6 +485,51 @@ func TestHooksWorktree(t *testing.T) {
 	writeTest(t, filepath.Join(none, "a.go"), codeEdit)
 	checkMessage(t, stop(t, env, repo, none, false), "")
 	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", none), "")
+}
+
+// TestHooksOwnThresh: the hooks run the thresh of the checkout they check,
+// which in a worktree may be another version than the session's checkout's.
+func TestHooksOwnThresh(t *testing.T) {
+	repo := hookRepo(t)
+	wt := filepath.Join(repo, "wt")
+	git(t, repo, "worktree", "add", "-q", "--detach", wt, "HEAD")
+	wrapper := filepath.Join(wt, ".thresh", "thresh")
+	writeTest(t, wrapper, "#!/bin/sh\necho \"## Thresh: the worktree's own\"\n")
+	if err := os.Chmod(wrapper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := hookEnv(t)
+	checkMessage(t, stop(t, env, repo, wt, false), "## Thresh: the worktree's own")
+	checkMessage(t, deliver(t, env, repo, "PostToolUse", "s", wt), "## Thresh: the worktree's own")
+}
+
+// TestCheckoutTop: checkout_top finds the checkout a relative directory is in,
+// and a relative directory in none is in none.
+func TestCheckoutTop(t *testing.T) {
+	script, err := filepath.Abs(filepath.Join("setup", ".thresh", "hooks", "checkout.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := evalTempDir(t)
+	gitInit(t, repo)
+	if err := os.Mkdir(filepath.Join(repo, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ cwd, dir, want string }{
+		{repo, "sub", repo},
+		{repo, ".", repo},
+		{filepath.Join(repo, "sub"), "..", repo},
+		{evalTempDir(t), ".", ""},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		cmd := exec.CommandContext(ctx, "bash", "-c", `. "$1" && checkout_top "$2"`, "bash", script, c.dir)
+		cmd.Dir = c.cwd
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil || string(out) != c.want {
+			t.Errorf("checkout_top %s in %s: %q, %v; want %q", c.dir, c.cwd, out, err, c.want)
+		}
+	}
 }
 
 // TestHooksNoSeams: where the session works in no checkout, or in one without

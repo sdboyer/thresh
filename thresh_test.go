@@ -428,6 +428,15 @@ func TestInitScaffold(t *testing.T) {
 	if again, err := os.ReadFile(path); err != nil || !bytes.Equal(again, seams) {
 		t.Errorf("a second init changed .thresh/thresh.yaml (%v):\n%s", err, again)
 	}
+
+	// With its seams file gone, a repo init set up declares nothing, quietly:
+	// the files init writes beside the seams are no other thresh's config.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := loadConfig(dir); err != nil || len(cfg.Seams) != 0 {
+		t.Errorf("init's files without seams: expected no seams and no error, got %v, %v", cfg, err)
+	}
 }
 
 // --- helpers --------------------------------------------------------------------

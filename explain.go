@@ -15,7 +15,8 @@ func explain(w io.Writer, cfg config) {
 	fmt.Fprintln(w, "## Thresh seams")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Before finalizing an approach that touches any of these, run `.thresh/thresh check`")
-	fmt.Fprintln(w, "and read the taps. They are facts about your diff, not opinions, and they never block.")
+	fmt.Fprintln(w, "from the repository's root and read the taps. They are facts about your diff, not")
+	fmt.Fprintln(w, "opinions, and they never block.")
 	fmt.Fprintln(w)
 	for _, name := range sortedKeys(cfg.Seams) {
 		s := cfg.Seams[name]

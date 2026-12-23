@@ -105,12 +105,12 @@ func main() {
 		// touch git, so a check finds that out for free.
 		switch {
 		case cmd == "explain":
-			fmt.Println("No seams declared. Run `thresh init` to scaffold .thresh/thresh.yaml.")
+			fmt.Println("No seams declared in .thresh/*.yaml. The .thresh/thresh.yaml that init writes shows each kind as a commented example.")
 		case o.deliver:
 		case o.asJSON:
 			fmt.Println("[]")
 		default:
-			fmt.Println("Thresh: no seams declared (.thresh/ absent or empty).")
+			fmt.Println("Thresh: no seams declared in .thresh/*.yaml.")
 		}
 		return
 	}

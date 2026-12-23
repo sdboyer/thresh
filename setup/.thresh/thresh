@@ -4,7 +4,10 @@
 # command builds it, and downloads it on a first run; its own output shows only
 # where that fails. `thresh init` writes this file, and writes it again on each
 # run.
-dir=${0%/*}
+case $0 in
+*/*) dir=${0%/*} ;;
+*) dir=. ;;
+esac
 if bin=$(GOWORK=off go -C "$dir" tool -n thresh 2>/dev/null); then
   exec "$bin" "$@"
 fi

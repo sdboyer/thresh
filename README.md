@@ -137,9 +137,9 @@ non-zero only when it *couldn't run* (invalid annotations, not a git repo).
 3. **Agent guidance:** `.thresh/thresh explain > AGENTS.md` (or into a section of it). It
    is generated from the annotations, so it cannot drift from them.
 4. **Automatic taps at end of turn:** the Stop hook, `.thresh/hooks/run-thresh.sh`. It
-   checks the git checkout the session works in, a worktree included, never blocks, and
-   surfaces a loud warning (never silence) if thresh can't run, as with invalid
-   annotations.
+   checks the git checkout the session works in, a worktree included, by that checkout's
+   own `.thresh/thresh`. It never blocks, and surfaces a loud warning (never silence) if
+   thresh can't run, as with invalid annotations.
 5. **Taps to the agent:** the Stop hook's message reaches only you.
    `.thresh/hooks/thresh-deliver.sh` runs after each edit (PostToolUse, matcher
    `Edit|Write|MultiEdit|NotebookEdit`) and before each prompt (UserPromptSubmit). It

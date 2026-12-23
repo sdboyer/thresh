@@ -216,7 +216,7 @@ func (cs *changeset) aheadHint() string {
 	for _, ref := range refs {
 		out, err := cs.git("rev-list", "--count", ref+"..HEAD")
 		if n := strings.TrimSpace(out); err == nil && n != "0" {
-			return fmt.Sprintf(" HEAD is %s commit(s) ahead of %s; `thresh check %s..HEAD` checks them.", n, ref, ref)
+			return fmt.Sprintf(" HEAD is %s commit(s) ahead of %s; `.thresh/thresh check %s..HEAD` checks them.", n, ref, ref)
 		}
 	}
 	return ""
